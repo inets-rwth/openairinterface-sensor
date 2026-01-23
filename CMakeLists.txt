@@ -1857,6 +1857,12 @@ target_link_libraries(nr-softmodem PRIVATE
   time_management
   -Wl,--end-group z dl)
 
+find_library(MQTT_LIB paho-mqtt3a) # for sensor input over MQTT
+if(NOT MQTT_LIB)
+  message(FATAL_ERROR "MQTT library not found. Make sure you installed the library from github.com/eclipse-paho/paho.mqtt.c")
+endif()
+
+target_link_libraries(nr-softmodem PRIVATE paho-mqtt3a)
 target_link_libraries(nr-softmodem PRIVATE pthread m CONFIG_LIB rt)
 target_link_libraries(nr-softmodem PRIVATE ${T_LIB})
 target_link_libraries(nr-softmodem PRIVATE asn1_nr_rrc_hdrs asn1_lte_rrc_hdrs)

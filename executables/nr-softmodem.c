@@ -128,6 +128,203 @@ void pdcp_run(const protocol_ctxt_t *const ctxt_pP)
   abort();
 }
 
+/*------------------------ MQTT functions ------------------------------*/
+// Based on the MQTTAsync implementation from https://eclipse-paho.github.io/paho.mqtt.c/MQTTAsync/html/subscribe.html
+// and adapted from https://gitlab.eurecom.fr/oai/openairinterface5g/-/commit/a618b97a350ec51b564a73d263011390c6122641 
+
+// MQTT definitions
+
+#include "MQTTAsync.h"
+#define MQTT_ADDRESS     "192.168.178.1:1883"
+#define MQTT_CLIENTID    "gNB1"
+#define MQTT_TOPIC       "python/mqtt"
+#define MQTT_QOS         1
+#define MQTT_TIMEOUT     10000L
+#define MQTT_RETRY       10
+MQTTAsync mqtt_client;
+int mqtt_disc_finished = 0;
+int mqtt_subscribed = 0;
+int mqtt_finished = 0;
+
+
+void connlost(void *context, char *cause)
+{
+  MQTTAsync client = (MQTTAsync)context;
+  MQTTAsync_connectOptions conn_opts = MQTTAsync_connectOptions_initializer;
+  int rc;
+ 
+  printf("\n[MQTT] Connection lost\n");
+  if (cause)
+    printf("     cause: %s\n", cause);
+ 
+  printf("[MQTT] Reconnecting\n");
+  conn_opts.keepAliveInterval = 20;
+  conn_opts.cleansession = 1;
+  
+  for (uint8_t i = 0; i < MQTT_RETRY; ++i) {
+    if ((rc = MQTTAsync_connect(client, &conn_opts)) != MQTTASYNC_SUCCESS) {
+      printf("[MQTT] Reconnect failed, retrying...\n");
+    }
+    else 
+      return;
+  }
+  
+  // if it reaches this point, we give up!
+  printf("[MQTT] Gave up on reconnecting, return code %d\n", rc);
+  mqtt_finished = 1;
+  
+}
+
+int msgarrvd(void *context, char *topicName, int topicLen, MQTTAsync_message *message)
+{
+  printf("[MQTT] Message arrived\n");
+  printf("     topic: %s\n", topicName);
+  printf("   message: %.*s\n", message->payloadlen, (char*)message->payload);
+
+  if (strcmp((char*)message->payload, "100") == 0) {
+    // beam management via sensors/MQTT
+    manual_beam_id_selection(true, 11);
+  }
+  else if (strcmp((char*)message->payload, "101") == 0) {
+    // default 5G-NR beam management via SSBs
+    manual_beam_id_selection(false, 0);
+  }
+  else if (strcmp((char*)message->payload, "11") == 0) {
+    // switch beam to 11 (main link)
+    manual_beam_id_selection(true, 11);
+  }
+  else if (strcmp((char*)message->payload, "2") == 0) {
+    // switch beam to 2 (backup link)
+    manual_beam_id_selection(true, 2);
+  }
+  else if (strcmp((char*)message->payload, "20") == 0) {
+    // switch beam to 20 (backup link)
+    manual_beam_id_selection(true, 20);
+  }
+
+  MQTTAsync_freeMessage(&message);
+  MQTTAsync_free(topicName);
+  return 1;
+}
+
+void onDisconnectFailure(void* context, MQTTAsync_failureData* response)
+{
+  printf("[MQTT] Disconnect failed, rc %d\n", response->code);
+  mqtt_disc_finished = 1;
+}
+ 
+void onDisconnect(void* context, MQTTAsync_successData* response)
+{
+  printf("[MQTT] Successful disconnection\n");
+  mqtt_disc_finished = 1;
+}
+ 
+void onSubscribe(void* context, MQTTAsync_successData* response)
+{
+  printf("[MQTT] Subscribe succeeded\n");
+  mqtt_subscribed = 1;
+}
+ 
+void onSubscribeFailure(void* context, MQTTAsync_failureData* response)
+{
+  printf("[MQTT] Subscribe failed, rc %d\n", response->code);
+  mqtt_finished = 1;
+}
+ 
+ 
+void onConnectFailure(void* context, MQTTAsync_failureData* response)
+{
+  printf("[MQTT] Connect failed, rc %d\n", response->code);
+  mqtt_finished = 1;
+}
+ 
+ 
+void onConnect(void* context, MQTTAsync_successData* response)
+{
+  MQTTAsync client = (MQTTAsync)context;
+  MQTTAsync_responseOptions opts = MQTTAsync_responseOptions_initializer;
+  int rc;
+ 
+  printf("[MQTT] Successful connection\n");
+ 
+  printf("[MQTT] Subscribing to topic %s\nfor client %s using QoS%d\n\n"
+       "Press Q<Enter> to quit\n\n", MQTT_TOPIC, MQTT_CLIENTID, MQTT_QOS);
+  opts.onSuccess = onSubscribe;
+  opts.onFailure = onSubscribeFailure;
+  opts.context = client;
+  if ((rc = MQTTAsync_subscribe(client, MQTT_TOPIC, MQTT_QOS, &opts)) != MQTTASYNC_SUCCESS)
+  {
+    printf("[MQTT] Failed to start subscribe, return code %d\n", rc);
+    mqtt_finished = 1;
+  }
+}
+
+int mqttasync_setup(void) {
+  MQTTAsync_connectOptions conn_opts = MQTTAsync_connectOptions_initializer;
+  MQTTAsync_disconnectOptions disc_opts = MQTTAsync_disconnectOptions_initializer;
+  int rc;
+  int ch;
+ 
+  if ((rc = MQTTAsync_create(&mqtt_client, MQTT_ADDRESS, MQTT_CLIENTID, MQTTCLIENT_PERSISTENCE_NONE, NULL))
+          != MQTTASYNC_SUCCESS)
+  {
+    printf("[MQTT] Failed to create client, return code %d\n", rc);
+    rc = EXIT_FAILURE;
+    return rc;
+  }
+ 
+  if ((rc = MQTTAsync_setCallbacks(mqtt_client, mqtt_client, connlost, msgarrvd, NULL)) != MQTTASYNC_SUCCESS)
+  {
+    printf("[MQTT] Failed to set callbacks, return code %d\n", rc);
+    rc = EXIT_FAILURE;
+    MQTTAsync_destroy(&mqtt_client);
+    return rc;
+  }
+ 
+  conn_opts.keepAliveInterval = 20;
+  conn_opts.cleansession = 1;
+  conn_opts.onSuccess = onConnect;
+  conn_opts.onFailure = onConnectFailure;
+  conn_opts.context = mqtt_client;
+  if ((rc = MQTTAsync_connect(mqtt_client, &conn_opts)) != MQTTASYNC_SUCCESS)
+  {
+    printf("[MQTT] Failed to start connect, return code %d\n", rc);
+    rc = EXIT_FAILURE;
+    MQTTAsync_destroy(&mqtt_client);
+    return rc;
+  }
+ 
+  while (!mqtt_subscribed && !mqtt_finished)
+    usleep(10000L);
+  if (mqtt_finished)
+    return rc;
+
+  do
+  {
+    ch = getchar();
+  } while (ch!='Q' && ch != 'q');
+
+  disc_opts.onSuccess = onDisconnect;
+  disc_opts.onFailure = onDisconnectFailure;
+  
+  if ((rc = MQTTAsync_disconnect(mqtt_client, &disc_opts)) != MQTTASYNC_SUCCESS)
+  {
+    printf("[MQTT] Failed to start disconnect, return code %d\n", rc);
+    rc = EXIT_FAILURE;
+    MQTTAsync_destroy(&mqtt_client);
+    return rc;
+  }
+  
+  while (!mqtt_disc_finished)
+  {
+    usleep(10000L);
+  }
+ 
+  MQTTAsync_destroy(&mqtt_client);
+  return rc;
+}
+/*------------------------ end MQTT functions ----------------------------*/
+
 /*------------------------------------------------------------------------*/
 
 unsigned int build_rflocal(int txi, int txq, int rxi, int rxq) {
@@ -623,6 +820,13 @@ int main( int argc, char **argv ) {
                          : TIME_SOURCE_REALTIME);
 
   // start the main threads
+
+  // start MQTT
+  if(itti_create_task(TASK_UNKNOWN, (void*) mqttasync_setup, NULL) < 0) {
+      LOG_E(SCTP, "Create task for MQTT failed\n");
+      return -1;
+  }
+  
   number_of_cards = 1;
 
   wait_gNBs();

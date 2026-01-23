@@ -70,6 +70,11 @@ static int DEFRUTPCORES[] = {-1,-1,-1,-1};
 
 static void NRRCconfig_RU(configmodule_interface_t *cfg);
 
+/* Variables for manual_beam_id_selection() via MQTT*/
+static bool beam_id_selection_manual = false; 
+static int manual_beam_id = 0;
+static bool manual_beam_id_changed = false;
+
 /*************************************************************/
 /* Functions to attach and configure RRU                     */
 
@@ -708,13 +713,25 @@ static radio_tx_gpio_flag_t get_gpio_flags(RU_t *ru, int slot)
       break;
     }
     case RU_GPIO_CONTROL_SIVERS: {
-      int prev_slot = (slot - 1 + fp->slots_per_frame) % fp->slots_per_frame;
-      const int *beam_ids = ru->common.beam_id[0];
-      int prev_beam = beam_ids[prev_slot * fp->symbols_per_slot];
-      int beam = beam_ids[slot * fp->symbols_per_slot];
-      if (prev_beam != beam) {
-        flags_gpio = beam | TX_GPIO_CHANGE;
-        LOG_I(HW, "slot %d, beam %d, flags_gpio %d\n", slot, beam, flags_gpio);
+      if (beam_id_selection_manual) {
+        // beam ID selected manually based on sensor input over MQTT
+        // only trigger a GPIO/SPI operation if the beam ID changed recently
+        if (manual_beam_id_changed) {
+          flags_gpio = manual_beam_id | TX_GPIO_CHANGE;
+          LOG_I(HW, "manual beam id changed to %d, flags_gpio %d\n", manual_beam_id, flags_gpio);
+          manual_beam_id_changed = false;
+        }
+      }
+      else if (ru->common.beam_id) {
+        // default beam management operation without sensors
+        int prev_slot = (slot - 1 + fp->slots_per_frame) % fp->slots_per_frame;
+        const int *beam_ids = ru->common.beam_id[0];
+        int prev_beam = beam_ids[prev_slot * fp->symbols_per_slot];
+        int beam = beam_ids[slot * fp->symbols_per_slot];
+        if (prev_beam != beam) {
+          flags_gpio = beam | TX_GPIO_CHANGE;
+          LOG_I(HW, "slot %d, beam %d, flags_gpio %d\n", slot, beam, flags_gpio);
+        }
       }
       break;
     }
@@ -1852,3 +1869,14 @@ static void NRRCconfig_RU(configmodule_interface_t *cfg)
   return;
 }
 
+// Force the RU to get the beam ID info from external sources (e.g. sensors) instead of the bitmap.
+void manual_beam_id_selection(bool manual, int beamID) {
+  if (manual) {
+    // beam ID to be dictated from an external source
+    beam_id_selection_manual = true;
+    manual_beam_id = beamID;
+    manual_beam_id_changed = true;
+  }
+  else 
+    beam_id_selection_manual = false;
+}
