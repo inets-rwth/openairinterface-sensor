@@ -707,6 +707,17 @@ static radio_tx_gpio_flag_t get_gpio_flags(RU_t *ru, int slot)
       LOG_I(HW, "slot %d, beam %d, flags_gpio %d\n", slot, beam, flags_gpio);
       break;
     }
+    case RU_GPIO_CONTROL_SIVERS: {
+      int prev_slot = (slot - 1 + fp->slots_per_frame) % fp->slots_per_frame;
+      const int *beam_ids = ru->common.beam_id[0];
+      int prev_beam = beam_ids[prev_slot * fp->symbols_per_slot];
+      int beam = beam_ids[slot * fp->symbols_per_slot];
+      if (prev_beam != beam) {
+        flags_gpio = beam | TX_GPIO_CHANGE;
+        LOG_I(HW, "slot %d, beam %d, flags_gpio %d\n", slot, beam, flags_gpio);
+      }
+      break;
+    }
     default:
       AssertFatal(false, "illegal GPIO controller %d\n", cfg0->gpio_controller);
   }
@@ -1675,6 +1686,9 @@ static void NRRCconfig_RU(configmodule_interface_t *cfg)
       } else if (strcmp(str, "interdigital") == 0) {
         ru->openair0_cfg.gpio_controller = RU_GPIO_CONTROL_INTERDIGITAL;
         LOG_I(PHY, "RU GPIO control set as 'interdigital'\n");
+      } else if (strcmp(str, "sivers") == 0) {
+        ru->openair0_cfg.gpio_controller = RU_GPIO_CONTROL_SIVERS;
+        LOG_I(PHY, "RU GPIO control set as 'sivers'\n");
       } else {
         AssertFatal(false, "bad GPIO controller in configuration file: '%s'\n", str);
       }

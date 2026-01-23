@@ -57,6 +57,8 @@
 
 #include "openair1/PHY/sse_intrin.h"
 
+#include <usrp_spi_sivers.hpp>
+
 /** @addtogroup _USRP_PHY_RF_INTERFACE_
  * @{
  */
@@ -266,6 +268,11 @@ static int sync_to_gps(openair0_device *device) {
 #define ATR_XX   0x20 //data[5]
 #define MAN_MASK ATR_MASK ^ 0xFFF // manually controlled pins
 
+static void trx_usrp_start_sivers_gpio(openair0_device *device, usrp_state_t *s)
+{
+  usrp_spi_sivers_setup(s->usrp);
+}
+
 static void trx_usrp_start_interdigital_gpio(openair0_device *device, usrp_state_t *s)
 {
   AssertFatal(device->type == USRP_X400_DEV,
@@ -322,6 +329,13 @@ static int trx_usrp_start(openair0_device *device) {
     case RU_GPIO_CONTROL_INTERDIGITAL:
       trx_usrp_start_interdigital_gpio(device, s);
       break;
+    case RU_GPIO_CONTROL_SIVERS: {
+      AssertFatal(device->type == USRP_X400_DEV,
+              "SIVERS frontend device for beam management can only be used together with an X400\n");
+      printf("Setup SPI for SIVERS devices in USRP address %s\n", device->openair0_cfg->sdr_addrs);
+      trx_usrp_start_sivers_gpio(device, s);
+      break;
+    }
     default:
       AssertFatal(false, "illegal GPIO controller %d\n", device->openair0_cfg->gpio_controller);
   }
@@ -500,9 +514,12 @@ VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_BEAM_SWITCHI
     // bit 13 enables gpio 
     if ((flags_gpio & TX_GPIO_CHANGE) != 0) {
       // push GPIO bits 
-      s->usrp->set_command_time(s->tx_md.time_spec);
-      s->usrp->set_gpio_attr(s->gpio_bank, "OUT", flags_gpio, MAN_MASK);
-      s->usrp->clear_command_time();
+      int beamID = flags_gpio & 0xFFF;
+      if (device->openair0_cfg->gpio_controller == RU_GPIO_CONTROL_SIVERS) {
+        s->usrp->set_command_time(s->tx_md.time_spec);
+        usrp_spi_sivers_select_beam_id_tx_rx(beamID);
+        s->usrp->clear_command_time();
+      }
     }
 VCD_SIGNAL_DUMPER_DUMP_FUNCTION_BY_NAME(VCD_SIGNAL_DUMPER_FUNCTIONS_BEAM_SWITCHING_GPIO,0);
 
@@ -627,10 +644,11 @@ void *trx_usrp_write_thread(void * arg){
     s->tx_count++;
 
     // bit 3 enables gpio (for backward compatibility)
-    if (flags_gpio&0x1000) {
+    if ((flags_gpio & TX_GPIO_CHANGE) != 0) {
       // push GPIO bits 
       s->usrp->set_command_time(s->tx_md.time_spec);
-      s->usrp->set_gpio_attr(s->gpio_bank, "OUT", flags_gpio, MAN_MASK);
+      int beamID = flags_gpio & 0xFFF;
+      usrp_spi_sivers_select_beam_id_tx_rx(beamID);
       s->usrp->clear_command_time();
     }
 

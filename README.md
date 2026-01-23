@@ -1,3 +1,22 @@
+# Modifications to OpenAirInterface #
+This code is based on the OpenAirInterace project and the work proposed in the paper:
+
+[1] A. Schott, B. Acikgöz, O. Massoud, M. Petrova, and L. Simić; 'Unleashing Sensor-Aided Environment Awareness for Beam Management in Beyond-5G Networks: An OpenAirInterface Experimental Platform', 2025, 10.48550/arXiv.2511.17122.
+
+Our contributions can be summarized as follows:
+- Integration of the popular mm-mave antenna array transceivers from Sivers Semiconductors (28/60 GHz) into OpenAirInterface.
+- Implementation of beam management functions mapping SSBs to beam codebook IDs of the Sivers antenna array transceivers.
+- Integration of a general MQTT interface to incorporate sensor inputs or beam management decisions derived from environmental awareness.
+
+This work enables the design, real-time evaluation, and ML dataset generation for novel beam management and radio resource management approaches incorporating sensor information in real-world scenarios and full-stack end-to-end mm-wave networks. We are also planning to merge our implementation with the official OpenAirInterface code in the coming weeks.
+
+# Additional requirements #
+Building the code requires to install paho-mqtt with the source at https://github.com/eclipse-paho/paho.mqtt.c/.
+We recommend using the steps found in https://github.com/eclipse-paho/paho.mqtt.c/?tab=readme-ov-file#build-instructions-for-gnu-make, which worked for us in Ubuntu 22.04.
+
+# OpenAirInterface README #
+For the latest release please check out the OpenAirInterface Git repository under: https://gitlab.eurecom.fr/oai/openairinterface5g.
+
 <h1 align="center">
     <a href="https://openairinterface.org/"><img src="https://openairinterface.org/wp-content/uploads/2015/06/cropped-oai_final_logo.png" alt="OAI" width="550"></a>
 </h1>

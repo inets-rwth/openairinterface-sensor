@@ -45,6 +45,7 @@
 #include "common/utils/time_manager/time_manager.h"
 #include "log.h"
 
+#define FORCE_SIVERS 
 /*
  *  NR SLOT PROCESSING SEQUENCE
  *
@@ -979,6 +980,12 @@ void *UE_thread(void *arg)
 
   UE->rfdevice.host_type = RAU_HOST;
   UE->is_synchronized = 0;
+
+  #ifdef FORCE_SIVERS
+    if (!IS_SOFTMODEM_RFSIM) {
+      UE->rfdevice.openair0_cfg->gpio_controller = RU_GPIO_CONTROL_SIVERS;
+    }
+  #endif
   int tmp2 = UE->rfdevice.trx_start_func(&UE->rfdevice);
   AssertFatal(tmp2 == 0, "Could not start the device\n");
   if (usrp_tx_thread == 1)
